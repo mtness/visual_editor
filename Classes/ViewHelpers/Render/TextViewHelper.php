@@ -16,6 +16,7 @@ use TYPO3\CMS\Core\Information\Typo3Version;
 use TYPO3\CMS\Core\Page\AssetCollector;
 use TYPO3\CMS\Core\Schema\Field\InputFieldType;
 use TYPO3\CMS\Core\Schema\Field\TextFieldType;
+use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Extbase\DomainObject\DomainObjectInterface;
 use TYPO3\CMS\Fluid\ViewHelpers\Format\HtmlViewHelper as FormatHtmlViewHelper;
@@ -29,7 +30,6 @@ use TYPO3\CMS\VisualEditor\EditableResult\RichText;
 use TYPO3\CMS\VisualEditor\Service\EditModeService;
 use TYPO3\CMS\VisualEditor\Service\LocalizationService;
 use TYPO3\CMS\VisualEditor\Service\ModelToRawRecordService;
-use TYPO3\CMS\VisualEditor\Service\RecordSchemaService;
 use TYPO3Fluid\Fluid\Core\ViewHelper\AbstractViewHelper;
 use TYPO3Fluid\Fluid\Core\ViewHelper\InvalidArgumentValueException;
 use TYPO3Fluid\Fluid\Core\ViewHelper\TagBuilder;
@@ -68,7 +68,7 @@ final class TextViewHelper extends AbstractViewHelper
     public function __construct(
         private readonly EditModeService $editModeService,
         private readonly RecordFactory $recordFactory,
-        private readonly RecordSchemaService $recordSchema,
+        private readonly TcaSchemaFactory $tcaSchema,
         private readonly RteHtmlParser $rteHtmlParser,
         private readonly AssetCollector $assetCollector,
         private readonly RichTextConfigurationService $richTextConfigurationService,
@@ -150,7 +150,7 @@ final class TextViewHelper extends AbstractViewHelper
 
         $canEdit = $this->editModeService->canEditField($record, $field, $request);
 
-        $schema = $this->recordSchema->getSchema($record);
+        $schema = $this->tcaSchema->get($record->getFullType());
         $tableLabel = $schema->getTitle($this->localizationService->tryTranslation(...));
 
         $fieldSchema = $schema->getField($field);
@@ -317,7 +317,7 @@ final class TextViewHelper extends AbstractViewHelper
      */
     private function getOptions(RecordInterface $record, string $field): array
     {
-        $schema = $this->recordSchema->getSchema($record);
+        $schema = $this->tcaSchema->get($record->getFullType());
         $richtextConfiguration = $this->richtext->getConfiguration(
             $record->getMainType(),
             $field,
@@ -338,8 +338,8 @@ final class TextViewHelper extends AbstractViewHelper
             placeholder: '',
             readOnly: false,
             data: $rawRecord->toArray(),
-            additionalConfiguration: $richtextConfiguration['editor']['config'],
-            externalPlugins: $richtextConfiguration['editor']['externalPlugins'],
+            additionalConfiguration: $richtextConfiguration['editor']['config'] ?? [],
+            externalPlugins: $richtextConfiguration['editor']['externalPlugins'] ?? [],
         );
 
         $config = $this->richTextConfigurationService->resolveCkEditorConfiguration($richTextConfigurationServiceDto);
@@ -352,8 +352,6 @@ final class TextViewHelper extends AbstractViewHelper
             $this->assetCollector->addJavaScriptModule($importModule['module']);
         }
 
-        // TYPO3 only adds the CKEditor UI styles for backend form fields; priority keeps them before editable.css
-        $this->assetCollector->addStyleSheet('ve-ckeditor', 'EXT:rte_ckeditor/Resources/Public/Css/editor.css', [], ['priority' => true]);
         $this->assetCollector->addJavaScriptModule('@typo3/ckeditor5/translations/' . $config['language']['ui'] . '.js');
         return [json_encode($config, JSON_THROW_ON_ERROR), $richtextConfiguration['proc.'] ?? []];
     }

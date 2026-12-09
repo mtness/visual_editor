@@ -2,8 +2,15 @@
  * Mirrors the colors of the TYPO3 backend theme into the frontend iframe as `--ve-*` custom properties,
  * so the visual cues follow the backend theme (accent color, light/dark mode).
  *
- * Without a reachable (same-origin) backend parent the components fall back to their built-in defaults.
+ * The values go into the layer `visual-editor.backend-theme` (see editable.css): they replace the defaults,
+ * and every rule of the site that is not in a layer replaces them.
+ * Without a reachable (same-origin) backend parent the defaults of editable.css stay.
  */
+
+const BACKEND_THEME_LAYER = 'visual-editor.backend-theme';
+
+// a constructed style sheet, because the Content Security Policy of a site can block a <style> element
+const backendThemeSheet = new CSSStyleSheet();
 
 const BACKEND_TOKENS = {
   '--ve-accent': '--typo3-state-primary-bg',
@@ -11,12 +18,8 @@ const BACKEND_TOKENS = {
   '--ve-button-bg': '--typo3-state-default-bg',
   '--ve-button-color': '--typo3-state-default-color',
   '--ve-button-hover-bg': '--typo3-state-default-hover-bg',
+  '--ve-button-border-color': '--typo3-state-default-border-color',
   '--ve-success': '--typo3-state-success-bg',
-};
-
-// The font size of the buttons and labels of the toolbar of the module, the action bars use it for their texts.
-const BACKEND_FONT_SIZE_TOKENS = {
-  '--ve-font-size': '--typo3-component-font-size',
 };
 
 // These are drawn on the website itself, whose background does not follow the backend color scheme.
@@ -41,15 +44,6 @@ function resolveBackendColors(backendDocument) {
       probe.style.colorScheme = PAGE_TOKENS.includes(property) ? 'light' : '';
       probe.style.color = `var(${token})`;
       const resolved = backendDocument.defaultView.getComputedStyle(probe).color;
-      if (resolved) {
-        colors[property] = resolved;
-      }
-    }
-
-    for (const [property, token] of Object.entries(BACKEND_FONT_SIZE_TOKENS)) {
-      probe.style.fontSize = '';
-      probe.style.fontSize = `var(${token})`;
-      const resolved = backendDocument.defaultView.getComputedStyle(probe).fontSize;
       if (resolved) {
         colors[property] = resolved;
       }
@@ -81,17 +75,32 @@ function resolveBackendButtonRadius(backendDocument) {
   }
 }
 
+/**
+ * @param {Record<string, string|null>} properties
+ */
+function writeBackendTheme(properties) {
+  const declarations = [];
+  for (const [property, value] of Object.entries(properties)) {
+    if (!value) {
+      continue;
+    }
+    declarations.push(`${property}: ${value};`);
+  }
+
+  // the first statement that names a layer gives its position, so this sheet repeats the order of editable.css
+  backendThemeSheet.replaceSync(`@layer visual-editor.defaults, ${BACKEND_THEME_LAYER}; @layer ${BACKEND_THEME_LAYER} { :root { ${declarations.join(' ')} } }`);
+  if (!document.adoptedStyleSheets.includes(backendThemeSheet)) {
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, backendThemeSheet];
+  }
+}
+
 function applyBackendTheme() {
   try {
     const backendDocument = window.parent.document;
     const properties = {...resolveBackendColors(backendDocument), '--ve-button-radius': resolveBackendButtonRadius(backendDocument)};
-    for (const [property, value] of Object.entries(properties)) {
-      if (value) {
-        document.documentElement.style.setProperty(property, value);
-      }
-    }
+    writeBackendTheme(properties);
   } catch {
-    // cross-origin or no backend parent: keep the defaults of the components
+    // cross-origin or no backend parent: keep the defaults of editable.css
   }
 }
 
@@ -104,11 +113,19 @@ export function initializeThemeSync() {
 
   try {
     const backendWindow = window.parent;
-    new MutationObserver(applyBackendTheme).observe(backendWindow.document.documentElement, {
+    const observer = new MutationObserver(applyBackendTheme);
+    observer.observe(backendWindow.document.documentElement, {
       attributes: true,
       attributeFilter: ['data-color-scheme', 'data-theme'],
     });
-    backendWindow.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyBackendTheme);
+    const colorScheme = backendWindow.matchMedia('(prefers-color-scheme: dark)');
+    colorScheme.addEventListener('change', applyBackendTheme);
+
+    // the backend window stays open while this page reloads, and its listeners would keep this page in the memory
+    window.addEventListener('pagehide', () => {
+      observer.disconnect();
+      colorScheme.removeEventListener('change', applyBackendTheme);
+    }, {once: true});
   } catch {
     // see above
   }
