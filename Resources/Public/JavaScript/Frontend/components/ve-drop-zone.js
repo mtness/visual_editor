@@ -450,11 +450,10 @@ export class VeDropZone extends LitElement {
 
   static styles = css`
     :host {
-      display: block;
-      /* do not interfere with the grid of the parent */
-      grid-column: 1 / -1;
-      grid-row: 1 / -1;
-      order: 100000;
+      /* No box: the content element takes the layout of the child that it replaces, for example a grid or a flex box.
+         A box of the drop zone would be an item of that layout and move the items of the site. The lines are
+         positioned in the padding box of the content element or the content area, see #getOrigin(). */
+      display: contents;
     }
 
     .add-button {
@@ -649,12 +648,21 @@ export class VeDropZone extends LitElement {
    * @return {string|null}
    */
   getContainerScrollPositionId() {
-    const uidOfParent = this.tx_container_parent || (this.colPos > 99 ? parseInt(this.colPos / 100) : 0);
-    if (!uidOfParent) {
+    return this.getContainerElement()?.scrollPositionId ?? null;
+  }
+
+  /**
+   * In a workspace or in a translation, tx_container_parent is not the uid of the container: it is the uid of the
+   * live record in the default language. Thus the container is the content element around the content area.
+   *
+   * @return {HTMLElement|null} the content element with the content area of this drop zone (EXT:container, EXT:flux)
+   */
+  getContainerElement() {
+    if (!this.tx_container_parent && this.colPos <= 99) {
       return null;
     }
 
-    return document.querySelector('ve-content-element[id="' + this.table + ':' + uidOfParent + '"]')?.scrollPositionId ?? null;
+    return this.contentArea.parentElement?.closest('ve-content-element') ?? null;
   }
 
   /**
@@ -690,12 +698,11 @@ export class VeDropZone extends LitElement {
         {type: 'value', text: this.getComponentName(this.target * -1)},
       );
     }
-    if (this.tx_container_parent || this.colPos > 99) {
-      // EXT:container + EXT:flux support
-      const uidOfParent = this.tx_container_parent || parseInt(this.colPos / 100);
+    const containerElement = this.getContainerElement();
+    if (containerElement) {
       containerParts.push(
         {type: 'label', text: lll('frontend.in')},
-        {type: 'value', text: this.getComponentName(uidOfParent)},
+        {type: 'value', text: containerElement.getAttribute('elementName')},
       );
     }
 
