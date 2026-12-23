@@ -31,6 +31,7 @@ final class E2eInstanceTest extends FunctionalTestCase
         'default' => ['rootPageId' => 1, 'typoScript' => 'nonce.typoscript'],
         'nonce' => ['rootPageId' => 2, 'typoScript' => 'nonce.typoscript'],
         'hash' => ['rootPageId' => 3, 'typoScript' => 'hash.typoscript'],
+        'languages' => ['rootPageId' => 4, 'typoScript' => 'nonce.typoscript'],
     ];
 
     protected array $coreExtensionsToLoad = [
@@ -59,6 +60,8 @@ final class E2eInstanceTest extends FunctionalTestCase
     #[Test]
     public function instanceIsPrepared(): void
     {
+        // The registry entry of the session token is in the fixture, because each backend login writes it.
+        // The test files log in at the same time. Without the entry, two logins can try to insert it, and one fails.
         $this->importCSVDataSet(__DIR__ . '/Fixtures/database.csv');
         foreach (self::SITES as $site) {
             $this->setUpFrontendRootPage($site['rootPageId'], [

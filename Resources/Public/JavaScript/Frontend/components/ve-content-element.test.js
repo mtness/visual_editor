@@ -1513,6 +1513,52 @@ test('ve-content-element puts its frame on the border of the element', async () 
 });
 
 /**
+ * The positions of the parts of the content, relative to their parent: before the components are defined, this is the
+ * single child of the content element, after it the content element, which replaces the child.
+ *
+ * @param {import('playwright').Page} page
+ * @returns {Promise<number[][]>}
+ */
+async function getPositionsOfParts(page) {
+  return page.evaluate(async () => {
+    await document.getElementById('element').updateComplete;
+    const parts = [...document.querySelectorAll('.part')];
+    const parent = parts[0].parentElement.getBoundingClientRect();
+    return parts.map((part) => {
+      const rect = part.getBoundingClientRect();
+      return [rect.x - parent.x, rect.y - parent.y, rect.width, rect.height].map(Math.round);
+    });
+  });
+}
+
+// the layouts of the single child, which the content element takes when it replaces the child
+for (const [layout, style] of [
+  ['a grid with rows', 'display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 300px auto;'],
+  ['a grid with a gap and without rows', 'display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;'],
+  ['a grid that adds columns', 'display: grid; grid-auto-flow: column; grid-auto-columns: 200px;'],
+  ['a flex box with space between its items', 'display: flex; justify-content: space-between;'],
+]) {
+  test(`ve-content-element keeps the positions of its content in ${layout}`, async () => {
+    const page = await browser.newPage({viewport: {width: 800, height: 600}});
+    await serve(page, `
+      <ve-content-area id="area" colPos="0" columnName="Main" target="1">
+        <ve-content-element id="element" table="tt_content" uid="1" pid="1" colPos="0" elementName="Products" canModifyRecord canBeMoved>
+          <section style="${style}">
+            ${'<div class="part" style="width: 150px; height: 50px;"></div>'.repeat(3)}
+          </section>
+        </ve-content-element>
+      </ve-content-area>`);
+    await page.goto('http://content-element.test/');
+    const positionsWithoutVisualEditor = await getPositionsOfParts(page);
+
+    await importDragAndDrop(page.mainFrame());
+
+    assert.deepEqual(await getPositionsOfParts(page), positionsWithoutVisualEditor);
+    await page.close();
+  });
+}
+
+/**
  * Clicks the delete button of the content element and returns the question of the modal.
  *
  * @param {import('playwright').Page} page
@@ -2019,6 +2065,44 @@ test('ve-content-element moves into the column of a container under the mouse, a
     area: ['tt_content:2', 'tt_content:4'],
     inner: ['tt_content:3', 'tt_content:1'],
   });
+  await page.close();
+});
+
+// in a workspace or in a translation, the uid of the container is not the uid in tx_container_parent of its column:
+// tx_container_parent is the uid of the live record in the default language
+const elementsWithTranslatedContainer = `
+  <div style="margin: 50px; width: 500px;">
+    <ve-content-area id="area" colPos="0" columnName="Main" target="1">
+      ${draggableElement(1)}
+      <ve-content-element id="tt_content:12" table="tt_content" uid="12" scrollPositionId="tt_content:2" pid="1" colPos="0" CType="container" elementName="Container" canModifyRecord style="display: block; padding: 20px;">
+        <p style="margin: 0;">Container</p>
+        <ve-content-area id="inner" colPos="200" columnName="Inner" target="1" tx_container_parent="2">
+          <ve-content-element id="tt_content:13" table="tt_content" uid="13" pid="1" colPos="200" tx_container_parent="2" CType="text" elementName="Text 13" canModifyRecord canBeMoved style="display: block; height: 80px;">
+            <p style="margin: 0;">Text 13</p>
+          </ve-content-element>
+        </ve-content-area>
+      </ve-content-element>
+    </ve-content-area>
+  </div>`;
+
+test('ve-drop-zone in the column of a container finds the container also when its uid is not tx_container_parent', async () => {
+  const page = await openPageWithDragAndDrop(elementsWithTranslatedContainer);
+
+  const dropZones = await page.evaluate(async () => {
+    // the start of the column of the container, and the line after the element in it
+    const hosts = [document.getElementById('inner'), document.getElementById('tt_content:13')];
+    const dropZones = hosts.map(host => host.shadowRoot.querySelector('ve-drop-zone'));
+    await Promise.all(dropZones.map(dropZone => dropZone.updateComplete));
+    return dropZones.map(dropZone => ({
+      values: dropZone.getLabelVariants()[0].parts.filter(part => part.type === 'value').map(part => part.text),
+      containerScrollPositionId: dropZone.getContainerScrollPositionId(),
+    }));
+  });
+
+  assert.deepEqual(dropZones, [
+    {values: ['Container', 'Inner'], containerScrollPositionId: 'tt_content:2'},
+    {values: ['Text 13', 'Container', 'Inner'], containerScrollPositionId: 'tt_content:2'},
+  ]);
   await page.close();
 });
 
