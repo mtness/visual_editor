@@ -69,7 +69,11 @@ final readonly class AppearanceFieldsService
             return [];
         }
 
-        $schema = $this->tcaSchema->get($record->getFullType());
+        $schema = $this->tcaSchema->get($table);
+        // a record type without definition has no sub schema of its own
+        if ($schema->hasSubSchema($record->getRecordType() ?? '')) {
+            $schema = $schema->getSubSchema($record->getRecordType() ?? '');
+        }
         $isTranslation = (int)$record->getLanguageInfo()?->getTranslationParent() > 0;
 
         $fields = [];
